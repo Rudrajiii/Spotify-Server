@@ -29,7 +29,7 @@ async function handleSSEConnection(req , res , next){
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-store, must-revalidate",
       Connection: "keep-alive",
-      "Access-Control-Allow-Origin": isProduction ? "https://rudyy.tech" : "*",
+      "Access-Control-Allow-Origin": isProduction ? "https://rudyy.vercel.app" : "*",
       "Access-Control-Allow-Headers": "Cache-Control , Content-Type",
       "X-Accel-Buffering": "no",
       "Content-Security-Policy":

@@ -1,14 +1,16 @@
-const { ipKeyGenerator } = require('express-rate-limit'); 
+const { ipKeyGenerator, default: rateLimit } = require('express-rate-limit'); 
 
 const rateLimitObject = {
-  windowMs: 10 * 60 * 1000, // 10 minutes
+  windowMs: 1 * 60 * 1000, // 1 minute
   max: 5000, // Limit each IP to 5000 requests per windowMs
   message: {
     error: 'Too many requests from this IP, please try again later.',
-    retryAfter: '10 minutes'
+    retryAfter: '1 minute'
   },
   standardHeaders: true,
   legacyHeaders: false,
+  store: new rateLimit.MemoryStore(),
+  
   keyGenerator: (req, _) => {
  		if (req.query.apiKey) return req.query.apiKey
 

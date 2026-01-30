@@ -29,13 +29,14 @@ require('dotenv').config();
 
 const app = express();
 const isProduction = process.env.PRODUCTION === 'true';
+const workerId = process.env.WORKER_ID || "single";
 
 /**
  * @middleware {trust-proxy}
  * @description Enable trust proxy for production deployment
  * @note Required for accurate IP detection behind Render's reverse proxy
  */
-isProduction ? app.set('trust proxy', 1) : app.set('trust proxy', 0);
+// isProduction ? app.set('trust proxy', 1) : app.set('trust proxy', 0);
 
 /**
  * @security {helmet}
@@ -60,7 +61,7 @@ app.use(morgan(isProduction ? 'combined' : 'dev'));
  * @rateLimit {rateLimit}
  * @description Rate limiting to prevent abuse
  */
-app.use(rateLimit(rateLimitObject));
+// app.use(['/api','/public'] , rateLimit(rateLimitObject));
 
 /**
  * @all {middlewares}
@@ -79,6 +80,36 @@ app.use(express.json({ limit: '10mb' }));
  * @description Add unique request ID for tracking
  */
 app.use(generateRandomReqId);
+
+// add worker identifier to each request for tracing in logs
+app.use((req, res, next) => {
+  const startTime = Date.now();
+  
+  // ✅ Add worker ID to request and response headers
+  req.workerId = workerId;
+  res.setHeader('X-Worker-ID', workerId);
+  
+  // Track when response finishes
+  res.on('finish', () => {
+    const responseTime = Date.now() - startTime;
+    
+    const message = { 
+      type: 'requestHandled',
+      workerId: process.env.WORKER_ID || workerId,
+      method: req.method,
+      url: req.url,
+      statusCode: res.statusCode,
+      responseTime,
+      timestamp: new Date().toISOString()
+    };
+    
+    // console.log(`[DEBUG] Worker ${workerId} sending message:`, JSON.stringify(message));
+    if(process.send) process.send(message);
+  });
+  
+  next();
+});
+
 
 /**
  * @defaultUpdates {initializeDefaultUpdates}
@@ -125,26 +156,60 @@ app.use(globalErrorHandler);
 app.use(catchAllUnmatchedRouteMiddleware);
 
 const port = process.env.PORT || 4000;
-app.listen(port, () => {
-  console.log(`==> Server running on http://localhost:${port}`);
+const server = app.listen(port, () => {
+  console.log(`==> Worker Server running on http://localhost:${port}`);
   console.log(`==> Environment: ${process.env.PRODUCTION === 'true' ? 'Production' : 'Development'}`);
   console.log(`==> Health check: http://localhost:${port}/public/health`);
 });
 
-process.on('SIGTERM', async () => {
-  console.log('SIGTERM received, shutting down gracefully');
-  const isProduction = process.env.PRODUCTION === "true";
-  try{
-    await mongoose.connection.close();
-    console.log('==> MongoDB connection closed');
-    process.exit(0);
-  } catch (error) {
-    const dbError = new MongooseError(
-      isProduction ? "Internal Server Error" : error.message,
-      { details: isProduction ? null : error.stack }
-    );
+const shutdown = async (signal) => {
+  console.log(
+    `WORKER ${workerId} received ${signal} signal, shutting down...`
+  );
 
-    console.log("Error during MongoDB disconnection:", dbError);
-    process.exit(1);
-  }
+  server.close(async (err) => {
+    if (err) {
+      console.error('Error during server shutdown:', err);
+      process.exit(1);
+    }
+    console.log(`WORKER ${workerId} closed out remaining connections.`);
+    const isProduction = process.env.PRODUCTION === "true";
+    try{
+      await mongoose.connection.close();
+      console.log('==> MongoDB connection closed');
+      process.exit(0);
+    } catch (error) {
+      const dbError = new MongooseError(
+        isProduction ? "Internal Server Error" : error.message,
+        { details: isProduction ? null : error.stack }
+      );
+      console.error("Error during MongoDB disconnection:", dbError);
+      process.exit(1);
+    }
+  });
+
+  //force shutdown after 5 seconds
+  const shutdownTimer = setTimeout(() => {
+      console.error('Forcing shutdown after timeout');
+      process.exit(1);
+    }, 5000);
+  
+  server.on('close', () => {
+    clearTimeout(shutdownTimer);
+  });
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+
+process.on('uncaughtException', (err) => {
+  console.error(`Worker ${workerId} uncaught exception:`, err);
+  process.exit(1);
 });
+
+process.on('unhandledRejection', (reason, promise) => {
+  console.error(`Worker ${workerId} unhandled rejection at:`, promise, 'reason:', reason);
+  process.exit(1);
+});
+
+module.exports = app;

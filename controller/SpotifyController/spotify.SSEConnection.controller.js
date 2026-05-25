@@ -9,7 +9,6 @@ async function handleSSEConnection(req , res , next){
   const userAgent = req.headers["user-agent"] || "unknown";
   const connectionId = `${clientIP}-${Date.now()}`;
   try {
-    
     if (clients.size >= 300) {
       return next(
         new SpotifyError("Max SSE connections reached, try again later", {
@@ -24,13 +23,23 @@ async function handleSSEConnection(req , res , next){
       );
     }
 
+    // Determine allowed origins based on environment
+    const allowedOrigins = isProduction 
+      ? ["https://rudyy.vercel.app", "https://rudyy.tech", "https://www.rudyy.tech"]
+      : ["http://localhost:3000", "http://localhost:5173", "http://127.0.0.1:5500"];
+    
+    // Get the origin from the request header
+    const requestOrigin = req.headers.origin;
+    const allowedOrigin = allowedOrigins.includes(requestOrigin) ? requestOrigin : allowedOrigins[0];
+
     // Set SSE headers
     res.writeHead(200, {
       "Content-Type": "text/event-stream",
       "Cache-Control": "no-cache, no-store, must-revalidate",
-      Connection: "keep-alive",
-      "Access-Control-Allow-Origin": isProduction ? "https://rudyy.vercel.app" : "*",
-      "Access-Control-Allow-Headers": "Cache-Control , Content-Type",
+      "Connection": "keep-alive",
+      "Access-Control-Allow-Origin": allowedOrigin,
+      "Access-Control-Allow-Credentials": "true",
+      "Access-Control-Allow-Headers": "Cache-Control, Content-Type, Authorization",
       "X-Accel-Buffering": "no",
       "Content-Security-Policy":
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://api.spotify.com https://accounts.spotify.com; frame-ancestors 'none';",

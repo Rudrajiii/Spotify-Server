@@ -62,8 +62,10 @@ async function handleSSEConnection(req , res , next){
     try {
       // Send initial data
       const initialData = await getCurrentPlayingTrack();
+
       res.write(`data: ${JSON.stringify(initialData)}\n\n`);
     } catch (err) {
+      console.log("yes getting error")
       const errorData = {
         error: isProduction ? "Service initializing" : err.message,
         timestamp: new Date().toISOString(),

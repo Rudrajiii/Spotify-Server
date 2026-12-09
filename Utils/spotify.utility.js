@@ -39,6 +39,29 @@ async function getAccessToken() {
   }
 }
 
+
+async function getLastPlayingTrack(accessToken) {
+  try{
+    const response = await axios.get(
+      "https://api.spotify.com/v1/me/player/recently-played?limit=1",
+      {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        }
+      }
+    );
+
+    if (response.status != 200){
+      return { message: "something went wrong while accessing last played song." };
+    }
+
+    return response.data?.items?.[0]?.track || null;
+  }catch(error){
+    console.error("Spotify error:", error.message);
+    throw new SpotifyError("Failed to fetch last played track");
+  }
+}
+
 async function getCurrentPlayingTrack() {
   try {
     const accessToken = await getAccessToken();
@@ -52,24 +75,48 @@ async function getCurrentPlayingTrack() {
       }
     );
 
-    if (response.status === 204 || !response.data) {
-      return { isPlaying: false };
+    let isPlaying = false;
+    let track = null;
+
+    if (
+      response.status === 200 &&
+      response.data?.is_playing &&
+      response.data?.item
+    ) {
+      isPlaying = true;
+      track = response.data.item;
     }
 
-    const { item, is_playing } = response.data;
+    if (!isPlaying) {
+      track = await getLastPlayingTrack(accessToken);
+    }
+
+    if (!track) {
+      return {
+        isPlaying: false,
+        title: null,
+        artist: null,
+        albumImageUrl: null,
+        songUrl: null,
+      };
+    }
 
     return {
-      isPlaying: is_playing,
-      title: item.name,
-      artist: item.artists.map((a) => a.name).join(", "),
-      albumImageUrl: item.album.images[0].url,
-      songUrl: item.external_urls.spotify,
+      isPlaying,
+      title: track.name,
+      artist: track.artists.map((a) => a.name).join(", "),
+      albumImageUrl: track.album.images?.[0]?.url || null,
+      songUrl: track.external_urls?.spotify || null,
     };
   } catch (error) {
     console.error("Spotify error:", error.message);
     throw new SpotifyError("Failed to fetch currently playing track");
   }
 }
+
+
+
+
 
 function broadcastToClients(data) {
   const disconnectedClients = [];
@@ -147,5 +194,6 @@ module.exports = {
     clients,
     getAccessToken,
     getCurrentPlayingTrack,
-    broadcastToClients
+    broadcastToClients,
+    getLastPlayingTrack
 }

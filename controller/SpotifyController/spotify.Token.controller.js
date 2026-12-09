@@ -7,6 +7,11 @@ const clientSecret = process.env.SPOTIFY_CLIENT_SECRET;
 const basic = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
 const isProduction = process.env.PRODUCTION === "true";
 
+/**
+ * if the refresh token is revoked then run hit this two endpoints with the correct creds
+ * https://accounts.spotify.com/authorize?response_type=code&client_id=CLIENT_ID&scope=SCOPE&redirect_uri=<callback_url>  
+ * curl -d client_id=$CLIENT_ID -d client_secret=$CLIENT_SECRET -d grant_type=authorization_code -d code=$CODE -d redirect_uri=$REDIRECT_URI https://accounts.spotify.com/api/token
+ */
 async function handleGetToken(req, res , next){
   const code = req.query.code;
   if (!code) return res.status(400).send("Missing authorization code");
